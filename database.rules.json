@@ -41,7 +41,7 @@
     "bookFiles": {
       "$bookId": {
         ".read": "auth != null",
-        ".write": "auth != null && !data.exists()"
+        ".write": "auth != null && (!data.exists() || !newData.exists() || data.child('addedBy').val() == auth.uid || (data.child('ownerRoom').exists() && root.child('rooms/' + data.child('ownerRoom').val() + '/meta/creatorUid').val() == auth.uid))"
       }
     }
   }

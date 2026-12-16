@@ -738,7 +738,9 @@ $('upload-form').onsubmit = async event => {
         addedByName: currentProfile.displayName,
         addedAt: Date.now()
       },
-      [`bookFiles/${bookId}/chunkCount`]: chunkCount
+      [`bookFiles/${bookId}/chunkCount`]: chunkCount,
+      [`bookFiles/${bookId}/ownerRoom`]: currentRoomCode,
+      [`bookFiles/${bookId}/addedBy`]: currentUser.uid
     };
     for (let index = 0; index < chunkCount; index++) {
       updates[`bookFiles/${bookId}/chunks/${index}`] = base64.slice(index * CHUNK_SIZE, (index + 1) * CHUNK_SIZE);
