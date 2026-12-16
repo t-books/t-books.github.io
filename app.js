@@ -62,6 +62,8 @@ let progressWriteTimer = null;
 let lastProgressWrite = 0; // lần ghi tiến độ gần nhất — dùng để throttle chống tràn băng thông
 let lastWrittenPercent = -1; // % đã ghi lần trước — bỏ qua ghi nếu không đổi
 let lastPresenceBookKey = ''; // 'bookId|title' lần cuối mirror sang members
+let readingMode = 'scroll'; // 'scroll' = vuốt dọc, 'page' = lật trang (tap mép + vuốt ngang)
+let lastEpubBuffer = null; // giữ buffer EPUB để dựng lại rendition khi đổi chế độ đọc
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
@@ -78,6 +80,9 @@ const readerPage = $('reader-page');
 const readerEmpty = $('reader-empty');
 const readerToolbar = $('reader-toolbar');
 const readerExitFocus = $('reader-exit-focus');
+const readerModeSelect = $('reader-mode');
+const tapPrev = $('tap-prev');
+const tapNext = $('tap-next');
 const readerChapterSelect = $('reader-chapter');
 const readerPaperSelect = $('reader-paper');
 const readerFontSelect = $('reader-font');
@@ -818,6 +823,7 @@ async function openEpub(buffer) {
   if (typeof ePub === 'undefined') {
     throw new Error('chưa tải được thư viện đọc EPUB (epub.js) — kiểm tra kết nối mạng rồi thử lại');
   }
+  lastEpubBuffer = buffer;
   epubBook = ePub(buffer);
   const navigation = await epubBook.loaded.navigation;
   let chapters = (navigation.toc || []).filter(chapter => chapter?.href);
@@ -840,7 +846,7 @@ async function openEpub(buffer) {
   epubRendition = epubBook.renderTo(holder, {
     width: '100%',
     height: '100%',
-    flow: 'scrolled',
+    flow: readingMode === 'page' ? 'paginated' : 'scrolled',
     spread: 'none'
   });
   applyReaderPaper(readerPaperSelect.value, false);
@@ -957,6 +963,51 @@ window.addEventListener('resize', () => {
   try { epubRendition?.resize(); } catch (error) {}
 });
 
+// ---------- Chế độ đọc: Vuốt dọc / Lật trang ----------
+function applyReadingMode() {
+  const selected = readerModeSelect.value === 'page' ? 'page' : 'scroll';
+  readingMode = selected;
+  localStorage.setItem('tusach-reading-mode', selected);
+  const pageMode = selected === 'page';
+  tapPrev.hidden = !pageMode;
+  tapNext.hidden = !pageMode;
+  // EPUB cần dựng lại rendition vì flow là tuỳ chọn lúc khởi tạo.
+  if (reader?.type === 'epub' && currentBookId) {
+    const buffer = lastEpubBuffer;
+    if (buffer) {
+      const chapterIndex = readerCurrentUnit;
+      openEpub(buffer).then(() => {
+        const chapter = reader?.chapters?.[Math.min(chapterIndex, (reader?.chapters?.length || 1) - 1)];
+        if (chapter) epubRendition?.display(chapter.href);
+      }).catch(error => console.error(error));
+    }
+  }
+}
+
+readerModeSelect.onchange = applyReadingMode;
+
+tapPrev.onclick = () => stepReader(-1);
+tapNext.onclick = () => stepReader(1);
+
+// Vuốt ngang để lật trang (chế độ "Lật trang") — hoạt động cả với PDF/TXT.
+let touchStartX = null;
+let touchStartY = null;
+readerCanvas.addEventListener('touchstart', event => {
+  if (readingMode !== 'page' || event.touches.length !== 1) return;
+  touchStartX = event.touches[0].clientX;
+  touchStartY = event.touches[0].clientY;
+}, { passive: true });
+readerCanvas.addEventListener('touchend', event => {
+  if (readingMode !== 'page' || touchStartX === null) return;
+  const touch = event.changedTouches[0];
+  const deltaX = touch.clientX - touchStartX;
+  const deltaY = touch.clientY - touchStartY;
+  touchStartX = null;
+  touchStartY = null;
+  if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return;
+  stepReader(deltaX < 0 ? 1 : -1);
+}, { passive: true });
+
 $('reader-prev').onclick = () => stepReader(-1);
 $('reader-next').onclick = () => stepReader(1);
 
@@ -989,6 +1040,9 @@ function setFocusMode(on) {
     document.querySelector('.sidebar').classList.add('hidden');
     document.querySelector('.stage').classList.add('full');
     readerExitFocus.hidden = false;
+    readerExitFocus.classList.remove('faded');
+    clearTimeout(window.focusFadeTimer);
+    window.focusFadeTimer = setTimeout(() => readerExitFocus.classList.add('faded'), 2600);
     try { epubRendition?.resize(); } catch (error) {}
   } else {
     readerToolbar.classList.remove('hidden');
@@ -996,11 +1050,20 @@ function setFocusMode(on) {
     document.querySelector('.sidebar').classList.remove('hidden');
     document.querySelector('.stage').classList.remove('full');
     readerExitFocus.hidden = true;
+    clearTimeout(window.focusFadeTimer);
     try { epubRendition?.resize(); } catch (error) {}
   }
 }
 
 $('reader-exit-focus').onclick = () => setFocusMode(false);
+
+// Chạm/vuốt trong chế độ tập trung → hiện lại nút thoát trong 2.6s rồi tự mờ đi.
+readerCanvas.addEventListener('pointerdown', () => {
+  if (!document.body.classList.contains('focus-mode') || readerExitFocus.hidden) return;
+  readerExitFocus.classList.remove('faded');
+  clearTimeout(window.focusFadeTimer);
+  window.focusFadeTimer = setTimeout(() => readerExitFocus.classList.add('faded'), 2600);
+});
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && document.body.classList.contains('focus-mode')) {
@@ -1240,6 +1303,8 @@ document.querySelectorAll('[data-sidebar-tab]').forEach(button => {
 // ---------- Init ----------
 applyReaderPaper(localStorage.getItem('tusach-paper') || 'paper', false);
 applyReaderFont(localStorage.getItem('tusach-font-size') || '18', false);
+readerModeSelect.value = localStorage.getItem('tusach-reading-mode') === 'page' ? 'page' : 'scroll';
+applyReadingMode();
 setAuthMode('login');
 // Lưu nốt tiến độ ngay khi ẩn tab (chuyển app, khoá máy) — đáng tin hơn beforeunload trên mobile.
 document.addEventListener('visibilitychange', () => {

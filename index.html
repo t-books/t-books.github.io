@@ -119,10 +119,16 @@
     body.focus-mode .reader-toolbar.hidden,
     body.focus-mode .reader-progress.hidden,
     body.focus-mode .sidebar.hidden { display:none; }
-    body.focus-mode .room-body { grid-template-columns:minmax(0,1fr) 0; }
-    .reader-exit-focus { position:absolute; top:12px; right:14px; z-index:30; height:34px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:rgba(20,20,24,.72); color:#fff; display:inline-flex; align-items:center; gap:6px; cursor:pointer; backdrop-filter:blur(6px); }
+    body.focus-mode .room-body { grid-template-columns:minmax(0,1fr) 0; grid-template-rows:minmax(0,1fr); }
+    .reader-exit-focus { position:absolute; top:12px; right:14px; z-index:30; height:34px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:rgba(20,20,24,.72); color:#fff; display:inline-flex; align-items:center; gap:6px; cursor:pointer; backdrop-filter:blur(6px); transition:opacity .35s ease; }
     .reader-exit-focus:hover { background:rgba(20,20,24,.9); }
+    .reader-exit-focus.faded { opacity:.1; }
     .reader-exit-focus[hidden] { display:none; }
+    /* Vùng chạm lật trang (chế độ "Lật trang"): chạm mép trái/phải để lùi/tiến */
+    .tap-zone { position:absolute; top:0; bottom:0; width:32%; z-index:12; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .tap-zone.left { left:0; }
+    .tap-zone.right { right:0; }
+    .tap-zone[hidden] { display:none; }
 
     /* ---------- Sidebar ---------- */
     .sidebar { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
@@ -302,6 +308,10 @@
             <button id="reader-next" class="tool-btn" title="Trang sau (→)">›</button>
             <select id="reader-chapter" aria-label="Chương"></select>
             <span class="spacer"></span>
+            <select id="reader-mode" aria-label="Chế độ đọc" title="Chế độ đọc">
+              <option value="scroll">Vuốt dọc</option>
+              <option value="page">Lật trang</option>
+            </select>
             <select id="reader-paper" aria-label="Màu nền đọc sách" title="Màu nền đọc sách">
               <option value="paper"> giấy</option>
               <option value="white"> trắng</option>
@@ -325,6 +335,8 @@
               <p>Tải lên EPUB, PDF hoặc TXT để bắt đầu đọc cùng nhau.</p>
               <button class="btn primary" id="empty-upload-btn">Tải sách lên</button>
             </div>
+            <div class="tap-zone left" id="tap-prev" hidden aria-hidden="true"></div>
+            <div class="tap-zone right" id="tap-next" hidden aria-hidden="true"></div>
           </div>
           <div class="reader-progress">
             <span class="progress-label" id="progress-label">0%</span>
