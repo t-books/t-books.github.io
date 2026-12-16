@@ -107,6 +107,22 @@
     .reader-page table { border-collapse:collapse; max-width:100%; }
     .reader-page td,.reader-page th { border:1px solid currentColor; padding:4px 8px; opacity:.9; }
     .reader-page .pdf-page { display:block; margin:0 auto 14px; box-shadow:0 4px 18px rgba(0,0,0,.25); background:#fff; }
+    /* epub.js cần container cao XÁC ĐỊNH (px) — height:100% trong parent auto-height làm iframe cao 0px */
+    .reader-page.is-epub { padding:0; max-width:none; height:100%; }
+    .reader-page.is-epub .epub-holder { height:100%; width:100%; }
+    .reader-page.is-epub .epub-holder iframe { background:transparent; }
+
+    /* ---------- Focus mode (đọc tập trung) ---------- */
+    body.focus-mode .room-shell > header { display:none; }
+    body.focus-mode .stage { padding:0; }
+    body.focus-mode .reader-wrap { border:0; border-radius:0; }
+    body.focus-mode .reader-toolbar.hidden,
+    body.focus-mode .reader-progress.hidden,
+    body.focus-mode .sidebar.hidden { display:none; }
+    body.focus-mode .room-body { grid-template-columns:minmax(0,1fr) 0; }
+    .reader-exit-focus { position:absolute; top:12px; right:14px; z-index:30; height:34px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:rgba(20,20,24,.72); color:#fff; display:inline-flex; align-items:center; gap:6px; cursor:pointer; backdrop-filter:blur(6px); }
+    .reader-exit-focus:hover { background:rgba(20,20,24,.9); }
+    .reader-exit-focus[hidden] { display:none; }
 
     /* ---------- Sidebar ---------- */
     .sidebar { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
@@ -133,6 +149,7 @@
     .book-sub { color:var(--muted); font-size:11px; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .book-progressbar { height:4px; border-radius:2px; background:var(--surface); margin-top:6px; overflow:hidden; }
     .book-progressbar i { display:block; height:100%; background:var(--accent); border-radius:2px; }
+    .book-others { margin-top:6px; color:var(--muted); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .book-actions { display:flex; gap:4px; }
     .book-action-btn { width:28px; height:28px; border:0; border-radius:7px; background:transparent; color:var(--muted); display:grid; place-items:center; }
     .book-action-btn:hover { background:var(--surface); color:var(--text); }
@@ -168,6 +185,12 @@
     .member-progress { flex:none; text-align:right; }
     .member-progress b { font-size:13px; color:var(--accent); }
     .member-progress span { display:block; color:var(--muted); font-size:10px; }
+    .avatar { position:relative; }
+    .presence-dot { position:absolute; right:-1px; bottom:-1px; width:10px; height:10px; border-radius:50%; border:2px solid var(--panel); }
+    .presence-dot.on { background:var(--green); }
+    .presence-dot.off { background:#8a8a92; }
+    .member-row.offline .member-name, .member-row.offline .member-book { opacity:.55; }
+    .offline-tag { font-size:10px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:1px 6px; margin-left:4px; }
     .member-progressbar { height:4px; border-radius:2px; background:var(--surface); margin-top:5px; overflow:hidden; width:120px; }
     .member-progressbar i { display:block; height:100%; background:var(--green); border-radius:2px; }
 
@@ -274,7 +297,7 @@
     <div class="room-body">
       <main class="stage">
         <div class="reader-wrap">
-          <div class="reader-toolbar">
+          <div class="reader-toolbar" id="reader-toolbar">
             <button id="reader-prev" class="tool-btn" title="Trang trước (←)">‹</button>
             <button id="reader-next" class="tool-btn" title="Trang sau (→)">›</button>
             <select id="reader-chapter" aria-label="Chương"></select>
@@ -291,8 +314,9 @@
               <option value="22">22px</option>
               <option value="24">24px</option>
             </select>
-            <button id="reader-fullscreen" class="tool-btn" title="Toàn màn hình">⛶</button>
+            <button id="reader-fullscreen" class="tool-btn" title="Chế độ đọc tập trung">⛶</button>
           </div>
+          <button id="reader-exit-focus" class="reader-exit-focus" type="button" hidden>✕ Thoát đọc tập trung (Esc)</button>
           <div class="reader-canvas" id="reader-canvas" data-paper="paper">
             <div class="reader-page" id="reader-page"></div>
             <div class="reader-empty" id="reader-empty">
@@ -313,7 +337,7 @@
         <div class="room-head">
           <div style="min-width:0">
             <div class="room-name" id="room-name">Phòng đọc</div>
-            <div class="room-sub"><span id="member-count">1</span> thành viên online</div>
+            <div class="room-sub"><span id="member-count">1/1</span> thành viên</div>
           </div>
           <div class="room-actions">
             <button id="copy-room" class="btn" title="Sao chép liên kết phòng">🔗</button>

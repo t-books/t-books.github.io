@@ -49,7 +49,8 @@ let currentBookId = null;
 let currentBook = null; // { id,title,author,type }
 let replyDraft = null;
 let booksIndex = []; // metadata sách trong phòng (từ RTDB)
-let members = {}; // uid -> { name, bookId, bookTitle, updatedAt }
+let members = {}; // uid -> { name, bookId, bookTitle, online, updatedAt }
+let roomProgress = {}; // uid -> bookId -> { unit, total, percent, updatedAt }
 let roomListeners = [];
 let reader = null; // { type:'epub'|'pdf'|'txt', ... }
 let pdfDoc = null;
@@ -74,6 +75,8 @@ const membersList = $('members-list');
 const readerCanvas = $('reader-canvas');
 const readerPage = $('reader-page');
 const readerEmpty = $('reader-empty');
+const readerToolbar = $('reader-toolbar');
+const readerExitFocus = $('reader-exit-focus');
 const readerChapterSelect = $('reader-chapter');
 const readerPaperSelect = $('reader-paper');
 const readerFontSelect = $('reader-font');
@@ -443,15 +446,25 @@ function enterRoomInternal(code) {
     console.error(error);
   }));
 
-  // Presence: ghi thành viên + tự xoá khi ngắt kết nối.
+  // Tiến độ đọc của TẤT CẢ thành viên theo từng quyển (để mọi người biết nhau đọc đâu).
+  roomListeners.push(onValue(ref(database, `rooms/${code}/progress`), snapshot => {
+    roomProgress = snapshot.val() || {};
+    renderBooks();
+    renderMembers();
+  }, error => {
+    console.error(error);
+  }));
+
+  // Presence: khi ngắt kết nối chỉ chuyển offline (giữ lại sách + tiến độ cuối), không xoá.
   const memberRef = ref(database, `rooms/${code}/members/${currentUser.uid}`);
   set(memberRef, {
     name: currentProfile.displayName,
     bookId: currentBookId || null,
     bookTitle: currentBook?.title || '',
+    online: true,
     updatedAt: serverTimestamp()
   });
-  onDisconnect(memberRef).remove();
+  onDisconnect(memberRef).update({ online: false, updatedAt: serverTimestamp() });
 
   clearInterval(presenceInterval);
   presenceInterval = setInterval(() => {
@@ -460,10 +473,12 @@ function enterRoomInternal(code) {
       name: currentProfile.displayName,
       bookId: currentBookId || null,
       bookTitle: currentBook?.title || '',
+      online: true,
       updatedAt: serverTimestamp()
     }).catch(() => {});
   }, 30000);
 
+  setFocusMode(false);
   openBook(null);
 }
 
@@ -475,13 +490,19 @@ function cleanupRoomListeners() {
 function leaveRoomInternal() {
   cleanupRoomListeners();
   if (currentRoomCode && currentUser) {
-    remove(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`)).catch(() => {});
+    // Chuyển offline thay vì xoá để người khác vẫn thấy tiến độ đọc cuối của bạn.
+    update(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`), {
+      online: false,
+      updatedAt: serverTimestamp()
+    }).catch(() => {});
   }
   clearInterval(presenceInterval);
   presenceInterval = null;
   currentRoomCode = null;
   currentRoomMeta = null;
   members = {};
+  roomProgress = {};
+  setFocusMode(false);
 }
 
 $('room-brand').onclick = () => {
@@ -574,16 +595,16 @@ async function downloadBookFile(book) {
   // 1) Cache trước
   const cached = await getCachedBookBlob(book.id).catch(() => null);
   if (cached) return cached;
-  // 2) Tải các chunk từ RTDB
+  // 2) Tải toàn bộ các chunk trong MỘT request duy nhất
   const snapshot = await get(ref(database, `bookFiles/${book.id}`));
-  if (!snapshot.exists()) throw new Error('File không tồn tại trên server.');
+  if (!snapshot.exists()) throw new Error('không tìm thấy dữ liệu file trên server — hãy xoá sách và tải lên lại');
   const data = snapshot.val();
+  const chunkMap = data.chunks || {};
+  const total = data.chunkCount || Object.keys(chunkMap).length;
   const chunks = [];
-  const total = data.chunkCount || 0;
   for (let index = 0; index < total; index++) {
-    const chunkSnapshot = await get(ref(database, `bookFiles/${book.id}/chunks/${index}`));
-    const chunk = chunkSnapshot.val();
-    if (!chunk) throw new Error(`Thiếu phần dữ liệu ${index + 1}/${total}.`);
+    const chunk = chunkMap[index];
+    if (!chunk) throw new Error(`thiếu phần dữ liệu ${index + 1}/${total} — hãy xoá sách và tải lên lại`);
     chunks.push(chunk);
   }
   const blob = base64ToBlob(chunks.join(''), book.mimeType || 'application/octet-stream');
@@ -599,6 +620,19 @@ function renderBooks() {
   }
   booksList.innerHTML = '';
   booksIndex.forEach(book => {
+    const own = roomProgress[currentUser?.uid]?.[book.id];
+    const ownPercent = Math.min(100, own?.percent ?? 0);
+    const others = Object.entries(roomProgress)
+      .filter(([uid, books]) => uid !== currentUser?.uid && books[book.id])
+      .map(([uid, books]) => ({
+        name: members[uid]?.name || 'Bạn đọc',
+        percent: Math.min(100, books[book.id]?.percent ?? 0),
+        updatedAt: books[book.id]?.updatedAt || 0
+      }))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const othersLabel = others.length
+      ? others.slice(0, 3).map(entry => `${entry.name} ${entry.percent}%`).join(' · ') + (others.length > 3 ? ` · +${others.length - 3}` : '')
+      : '';
     const item = document.createElement('div');
     item.className = 'book-item' + (book.id === currentBookId ? ' active' : '');
     item.innerHTML = `
@@ -606,7 +640,8 @@ function renderBooks() {
       <div class="book-meta">
         <div class="book-title">${escapeHtml(book.title)}</div>
         <div class="book-sub">${escapeHtml(book.author || '')}${book.author ? ' · ' : ''}${String(book.type).toUpperCase()} · ${formatBytes(book.size)}</div>
-        <div class="book-progressbar"><i id="pb-${book.id}" style="width:0%"></i></div>
+        <div class="book-progressbar"><i style="width:${ownPercent}%"></i></div>
+        ${othersLabel ? `<div class="book-others" title="${escapeHtml(others.map(entry => `${entry.name}: ${entry.percent}%`).join(', '))}">👥 ${escapeHtml(othersLabel)}</div>` : ''}
       </div>
       <div class="book-actions">
         <button class="book-action-btn book-open" title="Đọc sách" aria-label="Đọc sách">📖</button>
@@ -617,7 +652,6 @@ function renderBooks() {
     item.querySelector('.book-meta').onclick = () => openBook(book.id);
     booksList.appendChild(item);
   });
-  refreshOwnProgressBars();
 }
 
 function formatBytes(bytes) {
@@ -732,6 +766,7 @@ $('upload-form').onsubmit = async event => {
 // ---------- Reader ----------
 async function openBook(bookId) {
   closeReader();
+  readerPage.classList.remove('is-epub');
   currentBookId = bookId;
   currentBook = bookId ? booksIndex.find(item => item.id === bookId) || null : null;
   readerEmpty.hidden = !!currentBook;
@@ -755,7 +790,7 @@ async function openBook(bookId) {
     restoreProgress();
   } catch (error) {
     console.error(error);
-    readerPage.innerHTML = '<p style="color:var(--danger)">Không tải được sách này. Thử mở lại sau.</p>';
+    readerPage.innerHTML = `<p style="color:var(--danger)">Không mở được sách: ${escapeHtml(error?.message || 'lỗi không xác định')}</p>`;
   }
 }
 
@@ -776,17 +811,27 @@ function closeReader() {
 }
 
 async function openEpub(buffer) {
+  if (typeof ePub === 'undefined') {
+    throw new Error('chưa tải được thư viện đọc EPUB (epub.js) — kiểm tra kết nối mạng rồi thử lại');
+  }
   epubBook = ePub(buffer);
   const navigation = await epubBook.loaded.navigation;
-  const chapters = navigation.toc || [];
+  let chapters = (navigation.toc || []).filter(chapter => chapter?.href);
+  if (!chapters.length) {
+    // Sách không có mục lục: dùng danh sách trang (spine) làm chương.
+    const spine = await epubBook.loaded.spine;
+    chapters = (spine?.items || []).map((item, index) => ({ href: item.href, label: `Phần ${index + 1}` }));
+  }
   readerChapterSelect.innerHTML = chapters.length
     ? chapters.map((chapter, index) => `<option value="${index}">${escapeHtml(chapter.label.trim().slice(0, 60) || `Chương ${index + 1}`)}</option>`).join('')
     : '<option value="0">Đầu sách</option>';
   reader = { type: 'epub', chapters };
   readerTotalUnits = Math.max(1, chapters.length || 1);
+  // epub.js cần container có chiều cao XÁC ĐỊNH — nếu không iframe sẽ cao 0px và không hiện nội dung.
+  readerPage.classList.add('is-epub');
   readerPage.innerHTML = '';
   const holder = document.createElement('div');
-  holder.style.height = '100%';
+  holder.className = 'epub-holder';
   readerPage.appendChild(holder);
   epubRendition = epubBook.renderTo(holder, {
     width: '100%',
@@ -867,11 +912,29 @@ function renderTxtChapter(index) {
   scheduleProgressWrite();
 }
 
+const epubPaperStyles = {
+  paper: { color: '#3b2f1e', background: '#f5ecd9', fontFamily: 'Georgia, serif' },
+  white: { color: '#1c1c1e', background: '#ffffff' },
+  black: { color: '#c9c9cf', background: '#0a0a0c' }
+};
+
+function applyEpubTheme() {
+  if (!epubRendition) return;
+  const styles = epubPaperStyles[readerCanvas.dataset.paper] || epubPaperStyles.paper;
+  try {
+    epubRendition.themes.override('color', styles.color);
+    epubRendition.themes.override('background', styles.background);
+    if (styles.fontFamily) epubRendition.themes.override('font-family', styles.fontFamily);
+    epubRendition.themes.fontSize(`${readerFontSelect.value}px`);
+  } catch (error) {}
+}
+
 function applyReaderPaper(paper, save = true) {
   const selected = ['paper', 'white', 'black'].includes(paper) ? paper : 'paper';
   readerCanvas.dataset.paper = selected;
   readerPaperSelect.value = selected;
   if (save) localStorage.setItem('tusach-paper', selected);
+  applyEpubTheme();
 }
 
 readerPaperSelect.onchange = () => applyReaderPaper(readerPaperSelect.value);
@@ -881,9 +944,14 @@ function applyReaderFont(size, save = true) {
   readerPage.style.fontSize = `${selected}px`;
   readerFontSelect.value = selected;
   if (save) localStorage.setItem('tusach-font-size', selected);
+  applyEpubTheme();
 }
 
 readerFontSelect.onchange = () => applyReaderFont(readerFontSelect.value);
+
+window.addEventListener('resize', () => {
+  try { epubRendition?.resize(); } catch (error) {}
+});
 
 $('reader-prev').onclick = () => stepReader(-1);
 $('reader-next').onclick = () => stepReader(1);
@@ -906,14 +974,35 @@ document.addEventListener('keydown', event => {
   else if (event.key === 'ArrowRight') stepReader(1);
 });
 
-$('reader-fullscreen').onclick = async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await readerCanvas.requestFullscreen();
-  } catch (error) {
-    toast('Trình duyệt không hỗ trợ toàn màn hình.');
+$('reader-fullscreen').onclick = () => setFocusMode(!document.body.classList.contains('focus-mode'));
+
+function setFocusMode(on) {
+  document.body.classList.toggle('focus-mode', !!on);
+  if (on) {
+    // Ẩn thanh công cụ + tiến độ + sidebar, chỉ còn trang sách.
+    readerToolbar.classList.add('hidden');
+    document.querySelector('.reader-progress').classList.add('hidden');
+    document.querySelector('.sidebar').classList.add('hidden');
+    document.querySelector('.stage').classList.add('full');
+    readerExitFocus.hidden = false;
+    try { epubRendition?.resize(); } catch (error) {}
+  } else {
+    readerToolbar.classList.remove('hidden');
+    document.querySelector('.reader-progress').classList.remove('hidden');
+    document.querySelector('.sidebar').classList.remove('hidden');
+    document.querySelector('.stage').classList.remove('full');
+    readerExitFocus.hidden = true;
+    try { epubRendition?.resize(); } catch (error) {}
   }
-};
+}
+
+$('reader-exit-focus').onclick = () => setFocusMode(false);
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.body.classList.contains('focus-mode')) {
+    setFocusMode(false);
+  }
+});
 
 progressSlider.addEventListener('input', () => {
   const ratio = Number(progressSlider.value) / 1000;
@@ -946,25 +1035,20 @@ function scheduleProgressWrite() {
 
 function saveOwnProgress() {
   if (!currentRoomCode || !currentBookId || !currentUser) return;
-  set(ref(database, `rooms/${currentRoomCode}/progress/${currentUser.uid}/${currentBookId}`), {
+  const percent = Math.round(Math.max(0, Math.min(1, readerTotalUnits > 1 ? readerCurrentUnit / (readerTotalUnits - 1) : 0)) * 100);
+  const updates = {};
+  updates[`rooms/${currentRoomCode}/progress/${currentUser.uid}/${currentBookId}`] = {
     unit: readerCurrentUnit,
     total: readerTotalUnits,
+    percent,
     updatedAt: Date.now()
-  }).catch(error => console.error(error));
-  refreshOwnProgressBars();
-}
-
-function refreshOwnProgressBars() {
-  if (!currentRoomCode || !currentUser) return;
-  get(ref(database, `rooms/${currentRoomCode}/progress/${currentUser.uid}`)).then(snapshot => {
-    const books = snapshot.val() || {};
-    booksIndex.forEach(book => {
-      const saved = books[book.id];
-      const percent = saved && saved.total > 0 ? Math.round((saved.unit / Math.max(1, saved.total)) * 100) : 0;
-      const bar = document.getElementById(`pb-${book.id}`);
-      if (bar) bar.style.width = `${Math.min(100, percent)}%`;
-    });
-  }).catch(() => {});
+  };
+  // Cập nhật luôn presence để danh sách thành viên hiện % mới nhất ngay cả khi offline.
+  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookId`] = currentBookId;
+  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookTitle`] = currentBook?.title || '';
+  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/percent`] = percent;
+  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/online`] = true;
+  update(ref(database), updates).catch(error => console.error(error));
 }
 
 function restoreProgress() {
@@ -1017,6 +1101,7 @@ function updatePresenceBook() {
     name: currentProfile.displayName,
     bookId: currentBookId || null,
     bookTitle: currentBook?.title || '',
+    online: true,
     updatedAt: serverTimestamp()
   }).catch(() => {});
 }
@@ -1099,36 +1184,27 @@ $('comment-reply-close').onclick = () => {
 function renderMembers() {
   if (!currentRoomCode) return;
   const rows = Object.entries(members || {}).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name)));
-  $('member-count').textContent = rows.length;
+  const onlineCount = rows.filter(([, member]) => member.online !== false).length;
+  $('member-count').textContent = `${onlineCount}/${rows.length}`;
   if (!rows.length) {
     membersList.innerHTML = '<div class="empty-list">Chưa có ai trong phòng.</div>';
     return;
   }
   membersList.innerHTML = '';
   rows.forEach(([uid, member]) => {
+    const online = member.online !== false;
+    const saved = member.bookId ? roomProgress[uid]?.[member.bookId] : null;
+    const percent = saved ? Math.min(100, saved.percent ?? (saved.total > 0 ? Math.round((saved.unit / Math.max(1, saved.total)) * 100) : 0)) : null;
     const row = document.createElement('div');
-    row.className = 'member-row';
+    row.className = 'member-row' + (online ? '' : ' offline');
     row.innerHTML = `
-      <div class="avatar" style="background:${hashColor(member.name)}">${escapeHtml((member.name || 'B')[0].toUpperCase())}</div>
+      <div class="avatar" style="background:${hashColor(member.name)}">${escapeHtml((member.name || 'B')[0].toUpperCase())}<i class="presence-dot ${online ? 'on' : 'off'}"></i></div>
       <div class="member-info">
-        <div class="member-name">${escapeHtml(member.name)}${uid === currentUser.uid ? ' (bạn)' : ''}</div>
+        <div class="member-name">${escapeHtml(member.name)}${uid === currentUser.uid ? ' (bạn)' : ''}${online ? '' : ' <span class="offline-tag">ngoại tuyến</span>'}</div>
         <div class="member-book">${member.bookTitle ? `Đang đọc: ${escapeHtml(member.bookTitle)}` : 'Chưa mở sách'}</div>
       </div>
-      <div class="member-progress" data-uid="${escapeHtml(uid)}"><b>…</b><span></span></div>`;
+      <div class="member-progress"><b>${percent === null ? '—' : `${percent}%`}</b><span>${percent === null ? '' : 'tiến độ'}</span></div>`;
     membersList.appendChild(row);
-    if (member.bookId) {
-      get(ref(database, `rooms/${currentRoomCode}/progress/${uid}/${member.bookId}`)).then(snapshot => {
-        const saved = snapshot.val();
-        const cell = membersList.querySelector(`[data-uid="${uid}"]`);
-        if (!cell) return;
-        if (saved && saved.total > 0) {
-          const percent = Math.min(100, Math.round((saved.unit / Math.max(1, saved.total)) * 100));
-          cell.innerHTML = `<b>${percent}%</b><span>tiến độ</span>`;
-        } else {
-          cell.innerHTML = '<b>—</b><span></span>';
-        }
-      }).catch(() => {});
-    }
   });
 }
 
@@ -1149,6 +1225,10 @@ setAuthMode('login');
 window.addEventListener('beforeunload', () => {
   if (currentRoomCode && currentUser) {
     navigator.sendBeacon?.(location.href);
-    remove(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`));
+    // Đánh dấu offline nhưng GIỮ lại sách đang đọc + tiến độ để người khác thấy.
+    update(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`), {
+      online: false,
+      updatedAt: Date.now()
+    }).catch(() => {});
   }
 });
