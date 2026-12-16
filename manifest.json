@@ -1,0 +1,18 @@
+{
+  "name": "TuSách — Đọc sách cùng nhau",
+  "short_name": "TuSách",
+  "description": "Phòng đọc sách trực tuyến: đọc EPUB/PDF/TXT cùng nhau, bình luận và theo dõi tiến độ từng người.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#0d0b14",
+  "theme_color": "#0d0b14",
+  "icons": [
+    {
+      "src": "./assets/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

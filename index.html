@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0d0b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="TuSách" />
+  <link rel="manifest" href="./manifest.json" />
   <title>TuSách — Đọc sách cùng nhau</title>
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -107,12 +112,12 @@
     .reader-page table { border-collapse:collapse; max-width:100%; }
     .reader-page td,.reader-page th { border:1px solid currentColor; padding:4px 8px; opacity:.9; }
     .reader-page .pdf-page { display:block; margin:0 auto 14px; box-shadow:0 4px 18px rgba(0,0,0,.25); background:#fff; }
-    /* epub.js cần container cao XÁC ĐỊNH (px) — height:100% trong parent auto-height làm iframe cao 0px */
+    /* epub.js needs a container with a DEFINITE px height — height:100% inside an auto-height parent makes the iframe 0px tall */
     .reader-page.is-epub { padding:0; max-width:none; height:100%; }
     .reader-page.is-epub .epub-holder { height:100%; width:100%; }
     .reader-page.is-epub .epub-holder iframe { background:transparent; }
 
-    /* ---------- Focus mode (đọc tập trung) ---------- */
+    /* ---------- Focus mode (immersive reading) ---------- */
     body.focus-mode .room-shell > header { display:none; }
     body.focus-mode .stage { padding:0; }
     body.focus-mode .reader-wrap { border:0; border-radius:0; }
@@ -124,7 +129,7 @@
     .reader-exit-focus:hover { background:rgba(20,20,24,.9); }
     .reader-exit-focus.faded { opacity:.1; }
     .reader-exit-focus[hidden] { display:none; }
-    /* Vùng chạm lật trang (chế độ "Lật trang"): chạm mép trái/phải để lùi/tiến */
+    /* Page-flip tap zones (in "Page flip" mode): tap left/right edge to go back/forward */
     .tap-zone { position:absolute; top:0; bottom:0; width:32%; z-index:12; cursor:pointer; -webkit-tap-highlight-color:transparent; }
     .tap-zone.left { left:0; }
     .tap-zone.right { right:0; }

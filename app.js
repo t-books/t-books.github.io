@@ -1,6 +1,6 @@
-// TuSách — Đọc sách cùng nhau.
-// Auth + dữ liệu dùng chung qua Firebase Realtime Database (đa thiết bị).
-// File sách lưu trên RTDB dạng base64 chia chunk (≤ 10 MB) + cache IndexedDB trên máy để mở lại nhanh.
+// TuSách — Read books together.
+// Auth + shared data via Firebase Realtime Database (multi-device).
+// Book files stored in RTDB as base64 chunks (≤ 10 MB) + IndexedDB cache on device for fast re-opening.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
 import {
   getAuth,
@@ -37,9 +37,14 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const database = getDatabase(app);
 
+// Register service worker for offline reading (caches app shell + CDN libraries).
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
 const colors = ['#7c6cf2','#e85d75','#3fa7d6','#4caf82','#b66bc3','#d49a45','#4a90a4','#dc7b50'];
-const MAX_BOOK_BYTES = 10 * 1024 * 1024; // RTDB giới hạn ~10MB mỗi node
-const CHUNK_SIZE = 700 * 1024; // base64 chunk ~933KB, an toàn với giới hạn node
+const MAX_BOOK_BYTES = 10 * 1024 * 1024; // RTDB node limit is ~10MB
+const CHUNK_SIZE = 700 * 1024; // base64 chunk ~933KB, safe against the node limit
 
 let currentUser = null;
 let currentProfile = null;
@@ -48,7 +53,7 @@ let currentRoomMeta = null;
 let currentBookId = null;
 let currentBook = null; // { id,title,author,type }
 let replyDraft = null;
-let booksIndex = []; // metadata sách trong phòng (từ RTDB)
+let booksIndex = []; // book metadata in the room (from RTDB)
 let members = {}; // uid -> { name, bookId, bookTitle, online, updatedAt }
 let roomProgress = {}; // uid -> bookId -> { unit, total, percent, updatedAt }
 let roomListeners = [];
@@ -59,11 +64,11 @@ let epubRendition = null;
 let readerTotalUnits = 1;
 let readerCurrentUnit = 0;
 let progressWriteTimer = null;
-let lastProgressWrite = 0; // lần ghi tiến độ gần nhất — dùng để throttle chống tràn băng thông
-let lastWrittenPercent = -1; // % đã ghi lần trước — bỏ qua ghi nếu không đổi
-let lastPresenceBookKey = ''; // 'bookId|title' lần cuối mirror sang members
-let readingMode = 'scroll'; // 'scroll' = vuốt dọc, 'page' = lật trang (tap mép + vuốt ngang)
-let lastEpubBuffer = null; // giữ buffer EPUB để dựng lại rendition khi đổi chế độ đọc
+let lastProgressWrite = 0; // timestamp of last progress write — used to throttle against bandwidth blowups
+let lastWrittenPercent = -1; // percent written last time — skip the write if unchanged
+let lastPresenceBookKey = ''; // 'bookId|title' last mirrored to members
+let readingMode = 'scroll'; // 'scroll' = vertical scrolling, 'page' = page flip (edge tap + horizontal swipe)
+let lastEpubBuffer = null; // keep the EPUB buffer to rebuild the rendition when switching reading mode
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
@@ -217,7 +222,7 @@ onAuthStateChanged(auth, user => {
   roomListeners.push(onValue(profileRef, snapshot => {
     const profile = snapshot.val();
     if (!profile) {
-      // Tài khoản đăng ký nhưng chưa ghi profile (hiếm) — tự tạo lại.
+      // Account registered but profile never written (rare) — recreate it.
       set(profileRef, { displayName: user.email?.split('@')[0] || 'Bạn đọc', createdAt: serverTimestamp() });
       return;
     }
@@ -452,7 +457,7 @@ function enterRoomInternal(code) {
     console.error(error);
   }));
 
-  // Tiến độ đọc của TẤT CẢ thành viên theo từng quyển (để mọi người biết nhau đọc đâu).
+  // Reading progress of ALL members per book (so everyone knows where others are).
   roomListeners.push(onValue(ref(database, `rooms/${code}/progress`), snapshot => {
     roomProgress = snapshot.val() || {};
     renderBooks();
@@ -461,8 +466,8 @@ function enterRoomInternal(code) {
     console.error(error);
   }));
 
-  // Presence: chỉ ghi khi kết nối/reconnect (qua .info/connected — miễn phí, không tốn băng thông
-  // dữ liệu) thay vì heartbeat 30s. onDisconnect tự gắn lại sau mỗi lần reconnect.
+  // Presence: write only on connect/reconnect (via .info/connected — free, no data bandwidth
+  // cost) instead of a 30s heartbeat. onDisconnect re-arms itself after every reconnect.
   roomListeners.push(onValue(ref(database, '.info/connected'), snapshot => {
     if (snapshot.val() !== true || currentRoomCode !== code || !currentUser) return;
     const memberRef = ref(database, `rooms/${code}/members/${currentUser.uid}`);
@@ -486,13 +491,13 @@ function cleanupRoomListeners() {
 }
 
 function leaveRoomInternal() {
-  // Lưu nốt tiến độ trước khi rời phòng (bỏ qua throttle).
+  // Flush pending progress before leaving the room (bypass throttle).
   clearTimeout(progressWriteTimer);
   progressWriteTimer = null;
   saveOwnProgress(true);
   cleanupRoomListeners();
   if (currentRoomCode && currentUser) {
-    // Chuyển offline thay vì xoá để người khác vẫn thấy tiến độ đọc cuối của bạn.
+    // Mark offline instead of removing so others still see your last reading progress.
     update(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`), {
       online: false,
       updatedAt: serverTimestamp()
@@ -592,10 +597,10 @@ function blobToBase64(blob) {
 }
 
 async function downloadBookFile(book) {
-  // 1) Cache trước
+  // 1) Local cache first
   const cached = await getCachedBookBlob(book.id).catch(() => null);
   if (cached) return cached;
-  // 2) Tải toàn bộ các chunk trong MỘT request duy nhất
+  // 2) Download all chunks in a SINGLE request
   const snapshot = await get(ref(database, `bookFiles/${book.id}`));
   if (!snapshot.exists()) throw new Error('không tìm thấy dữ liệu file trên server — hãy xoá sách và tải lên lại');
   const data = snapshot.val();
@@ -767,7 +772,7 @@ $('upload-form').onsubmit = async event => {
 
 // ---------- Reader ----------
 async function openBook(bookId) {
-  // Lưu nốt tiến độ cuốn đang đọc trước khi chuyển sách (bỏ qua throttle).
+  // Flush progress of the book being read before switching (bypass throttle).
   if (currentBookId && currentBookId !== bookId) {
     clearTimeout(progressWriteTimer);
     progressWriteTimer = null;
@@ -828,7 +833,7 @@ async function openEpub(buffer) {
   const navigation = await epubBook.loaded.navigation;
   let chapters = (navigation.toc || []).filter(chapter => chapter?.href);
   if (!chapters.length) {
-    // Sách không có mục lục: dùng danh sách trang (spine) làm chương.
+    // Book has no table of contents: use the spine items as chapters.
     const spine = await epubBook.loaded.spine;
     chapters = (spine?.items || []).map((item, index) => ({ href: item.href, label: `Phần ${index + 1}` }));
   }
@@ -837,7 +842,7 @@ async function openEpub(buffer) {
     : '<option value="0">Đầu sách</option>';
   reader = { type: 'epub', chapters };
   readerTotalUnits = Math.max(1, chapters.length || 1);
-  // epub.js cần container có chiều cao XÁC ĐỊNH — nếu không iframe sẽ cao 0px và không hiện nội dung.
+  // epub.js needs a container with a DEFINITE height — otherwise the iframe is 0px tall and shows nothing.
   readerPage.classList.add('is-epub');
   readerPage.innerHTML = '';
   const holder = document.createElement('div');
@@ -963,7 +968,7 @@ window.addEventListener('resize', () => {
   try { epubRendition?.resize(); } catch (error) {}
 });
 
-// ---------- Chế độ đọc: Vuốt dọc / Lật trang ----------
+// ---------- Reading mode: vertical scroll / page flip ----------
 function applyReadingMode() {
   const selected = readerModeSelect.value === 'page' ? 'page' : 'scroll';
   readingMode = selected;
@@ -971,7 +976,7 @@ function applyReadingMode() {
   const pageMode = selected === 'page';
   tapPrev.hidden = !pageMode;
   tapNext.hidden = !pageMode;
-  // EPUB cần dựng lại rendition vì flow là tuỳ chọn lúc khởi tạo.
+  // EPUB needs a rendition rebuild because flow is an init-time-only option.
   if (reader?.type === 'epub' && currentBookId) {
     const buffer = lastEpubBuffer;
     if (buffer) {
@@ -989,7 +994,7 @@ readerModeSelect.onchange = applyReadingMode;
 tapPrev.onclick = () => stepReader(-1);
 tapNext.onclick = () => stepReader(1);
 
-// Vuốt ngang để lật trang (chế độ "Lật trang") — hoạt động cả với PDF/TXT.
+// Horizontal swipe to flip pages (in "Page flip" mode) — works for PDF/TXT too.
 let touchStartX = null;
 let touchStartY = null;
 readerCanvas.addEventListener('touchstart', event => {
@@ -1034,7 +1039,7 @@ $('reader-fullscreen').onclick = () => setFocusMode(!document.body.classList.con
 function setFocusMode(on) {
   document.body.classList.toggle('focus-mode', !!on);
   if (on) {
-    // Ẩn thanh công cụ + tiến độ + sidebar, chỉ còn trang sách.
+    // Hide toolbar + progress bar + sidebar, leaving only the book page.
     readerToolbar.classList.add('hidden');
     document.querySelector('.reader-progress').classList.add('hidden');
     document.querySelector('.sidebar').classList.add('hidden');
@@ -1043,6 +1048,11 @@ function setFocusMode(on) {
     readerExitFocus.classList.remove('faded');
     clearTimeout(window.focusFadeTimer);
     window.focusFadeTimer = setTimeout(() => readerExitFocus.classList.add('faded'), 2600);
+    // Real Fullscreen API: hides the status bar + browser address bar (Android/Chrome).
+    // iOS Safari does not support it for regular elements → skip, focus mode still applies.
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
     try { epubRendition?.resize(); } catch (error) {}
   } else {
     readerToolbar.classList.remove('hidden');
@@ -1051,13 +1061,16 @@ function setFocusMode(on) {
     document.querySelector('.stage').classList.remove('full');
     readerExitFocus.hidden = true;
     clearTimeout(window.focusFadeTimer);
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
     try { epubRendition?.resize(); } catch (error) {}
   }
 }
 
 $('reader-exit-focus').onclick = () => setFocusMode(false);
 
-// Chạm/vuốt trong chế độ tập trung → hiện lại nút thoát trong 2.6s rồi tự mờ đi.
+// Tap/swipe while in focus mode → re-show the exit button for 2.6s, then fade it out.
 readerCanvas.addEventListener('pointerdown', () => {
   if (!document.body.classList.contains('focus-mode') || readerExitFocus.hidden) return;
   readerExitFocus.classList.remove('faded');
@@ -1095,12 +1108,12 @@ function updateProgressUI(ratio, fromSlider = true) {
   if (fromSlider) progressSlider.value = String(Math.round(Math.max(0, Math.min(1, ratio)) * 1000));
 }
 
-// Tiết kiệm băng thông RTDB: mỗi lần 1 người ghi, cả node progress được đẩy xuống mọi client
-// trong phòng → ghi tối đa 1 lần/30 giây và bỏ hẳn nếu % không đổi.
+// RTDB bandwidth saving: every write by one user pushes the whole progress node to every
+// client in the room → write at most once per 30s and skip entirely if the % is unchanged.
 const PROGRESS_WRITE_INTERVAL = 30000;
 
 function scheduleProgressWrite() {
-  if (progressWriteTimer) return; // đã có lịch ghi chờ — giữ nguyên (ghi muộn nhất sau 30s)
+  if (progressWriteTimer) return; // a scheduled write is already pending (fires within 30s at the latest)
   const wait = Math.max(0, lastProgressWrite + PROGRESS_WRITE_INTERVAL - Date.now());
   progressWriteTimer = setTimeout(() => {
     progressWriteTimer = null;
@@ -1122,7 +1135,8 @@ function saveOwnProgress(force = false) {
     percent,
     updatedAt: now
   };
-  // Mirror nhẹ sang members (chỉ khi ĐỔI SÁCH) để danh sách thành viên hiện % mới kể cả khi offline.
+  // Light mirror into members (only when the BOOK CHANGES) so the member list shows the latest
+  // progress even while offline.
   const bookKey = `${currentBookId}|${currentBook?.title || ''}`;
   if (bookKey !== lastPresenceBookKey || force) {
     lastPresenceBookKey = bookKey;
@@ -1130,7 +1144,25 @@ function saveOwnProgress(force = false) {
     updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookTitle`] = currentBook?.title || '';
   }
   updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/percent`] = percent;
-  update(ref(database), updates).catch(error => console.error(error));
+  update(ref(database), updates).catch(error => {
+    // Offline: queue the write and resend when back online.
+    console.warn('Không ghi được tiến độ (offline?) — xếp vào hàng đợi.', error);
+    pendingProgressQueue.push(updates);
+    if (pendingProgressQueue.length > 20) pendingProgressQueue.shift(); // keep the 20 most recent
+  });
+}
+
+// Queue of progress writes made while offline — flushed when the connection returns.
+const pendingProgressQueue = [];
+document.addEventListener('online', flushPendingProgress);
+onValue(ref(database, '.info/connected'), snapshot => {
+  if (snapshot.val() === true) flushPendingProgress();
+}, () => {});
+
+function flushPendingProgress() {
+  if (!pendingProgressQueue.length) return;
+  const queued = pendingProgressQueue.splice(0, pendingProgressQueue.length);
+  queued.forEach(updates => update(ref(database), updates).catch(() => {}));
 }
 
 function restoreProgress() {
@@ -1306,7 +1338,8 @@ applyReaderFont(localStorage.getItem('tusach-font-size') || '18', false);
 readerModeSelect.value = localStorage.getItem('tusach-reading-mode') === 'page' ? 'page' : 'scroll';
 applyReadingMode();
 setAuthMode('login');
-// Lưu nốt tiến độ ngay khi ẩn tab (chuyển app, khoá máy) — đáng tin hơn beforeunload trên mobile.
+// Flush pending progress as soon as the tab is hidden (app switch, screen lock) — more reliable
+// than beforeunload on mobile.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden' && progressWriteTimer) {
     clearTimeout(progressWriteTimer);
@@ -1318,7 +1351,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('beforeunload', () => {
   if (currentRoomCode && currentUser) {
     navigator.sendBeacon?.(location.href);
-    // Đánh dấu offline nhưng GIỮ lại sách đang đọc + tiến độ để người khác thấy.
+    // Mark offline but KEEP the current book + progress so others can still see them.
     update(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`), {
       online: false,
       updatedAt: Date.now()
