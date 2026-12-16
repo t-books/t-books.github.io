@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260" fill="none">
+  <defs>
+    <linearGradient id="heart" x1="106" y1="31" x2="218" y2="143" gradientUnits="userSpaceOnUse"><stop stop-color="#FF91B6"/><stop offset="1" stop-color="#E82767"/></linearGradient>
+    <linearGradient id="rose" x1="229" y1="114" x2="295" y2="194" gradientUnits="userSpaceOnUse"><stop stop-color="#FF829F"/><stop offset="1" stop-color="#B71950"/></linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M157 49c-23-33-72-9-54 28 11 22 54 55 54 55s44-33 54-55c18-37-31-61-54-28Z" fill="url(#heart)" stroke="#A91F51" stroke-width="5"/>
+    <path d="M157 132c-9 32-8 50 0 67m0-31 25-16m-24 34-24-18" stroke="#458E60" stroke-width="4"/>
+    <path d="M107 67c4-14 17-20 29-16m-23 28c6 8 13 15 20 21" stroke="#FFD1DB" stroke-width="5"/>
+    <path d="M68 178c20-12 39-10 57 3l-10 34c-19 9-41 6-55-8l8-29Z" fill="#F8D9DF" stroke="#B96A82" stroke-width="4"/>
+    <path d="m68 178 28 22 29-19m-66 46 34-27 33 15" stroke="#BC5570" stroke-width="3"/>
+    <path d="M96 196c-8-11-21-2-13 8 3 4 13 11 13 11s10-7 13-11c8-10-5-19-13-8Z" fill="#E82F68"/>
+    <path d="M226 196c11-22 23-37 36-49m-22 51c18-27 32-41 47-49m-64 50 4 16h67l4-16h-71Z" stroke="#44895B" stroke-width="4"/>
+    <g fill="url(#rose)" stroke="#9C2048" stroke-width="3">
+      <path d="M252 142c-16-4-21-20-7-27 0-17 20-20 27-6 15-2 22 15 10 25 3 15-13 24-25 14-9 4-18 0-21-8l16 2Z"/>
+      <path d="M282 154c-13-3-17-16-6-22 0-14 16-16 22-5 12-2 18 12 8 20 2 12-10 19-20 12-7 3-15 0-17-7l13 2Z"/>
+      <path d="M226 168c-12-3-16-15-6-21 0-13 15-15 21-5 11-2 16 11 7 19 2 11-9 17-18 11-7 3-14 0-16-6l12 2Z"/>
+    </g>
+    <path d="M257 137c3-8 11-9 16-3m13 16c2-6 9-7 13-2m-71 14c2-6 9-7 13-2" stroke="#FFC3CF" stroke-width="3"/>
+    <path d="m202 63 5-11 5 11 12 5-12 5-5 12-5-12-12-5 12-5Zm112 39 4-8 4 8 9 4-9 4-4 9-4-9-9-4 9-4Z" fill="#FFD875"/>
+    <path d="M177 184c9-8 21-8 30 0-9 0-15 6-15 15 0-9-6-15-15-15Z" fill="#FFF0F5" stroke="#CB5477" stroke-width="3"/>
+  </g>
+</svg>

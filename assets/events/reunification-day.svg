@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260" fill="none">
+  <defs>
+    <linearGradient id="flag" x1="96" y1="60" x2="300" y2="180" gradientUnits="userSpaceOnUse"><stop stop-color="#FF5A4E"/><stop offset="1" stop-color="#C8161E"/></linearGradient>
+    <linearGradient id="banner" x1="40" y1="120" x2="130" y2="200" gradientUnits="userSpaceOnUse"><stop stop-color="#FFD469"/><stop offset="1" stop-color="#F2A93B"/></linearGradient>
+    <linearGradient id="star" x1="180" y1="84" x2="262" y2="164" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF3B0"/><stop offset="1" stop-color="#FFD23F"/></linearGradient>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M96 58h204v122H96z" fill="url(#flag)" stroke="#8E0F16" stroke-width="4"/>
+    <path d="M96 58c34 10 68 10 102 0m0 0c34 10 68 10 102 0v122c-34-10-68-10-102 0m0 0c-34 10-68 10-102 0V58Z" stroke="#FFD9D4" stroke-width="2" opacity=".55"/>
+    <path d="m198 84 13.6 30.4 32.8 3.6-24.6 22.6 7 32.6-28.8-17-28.8 17 7-32.6-24.6-22.6 32.8-3.6L198 84Z" fill="url(#star)" stroke="#B8860B" stroke-width="3"/>
+    <path d="M38 208c22-24 46-24 68-2m216 2c-20-22-42-24-62-6" stroke="#FFB454" stroke-width="7"/>
+    <path d="M38 208c22-24 46-24 68-2m216 2c-20-22-42-24-62-6" stroke="#E8402E" stroke-width="3"/>
+    <path d="M118 206v-34m0 0c-8-2-12-8-12-16m12 16c8-2 12-8 12-16m-31-11h62v22h-62z" fill="url(#banner)" stroke="#A66D2D" stroke-width="3"/>
+    <path d="M149 145c-6 0-10-4-10-10s4-10 10-10c0-6 5-10 11-10s11 4 11 10" stroke="#A66D2D" stroke-width="3" fill="#FFF0C2"/>
+    <circle cx="160" cy="135" r="10" fill="#FFF0C2" stroke="#A66D2D" stroke-width="3"/>
+    <path d="M62 118c-3-14 6-24 18-24s21 10 18 24l-4 14H66l-4-14Z" fill="#E8402E" stroke="#8E0F16" stroke-width="3"/>
+    <path d="M75 94v-8m10 8v-8m-8-14c0-4 5-4 5 0s-2 6-2 10" stroke="#FFD469" stroke-width="3" fill="none"/>
+    <circle cx="80" cy="72" r="4" fill="#FFD469"/>
+    <path d="M282 118c-3-14 6-24 18-24s21 10 18 24l-4 14h-28l-4-14Z" fill="#F2C94C" stroke="#A66D2D" stroke-width="3"/>
+    <path d="M295 94v-8m10 8v-8m-8-14c0-4 5-4 5 0s-2 6-2 10" stroke="#E8402E" stroke-width="3" fill="none"/>
+    <circle cx="300" cy="72" r="4" fill="#E8402E"/>
+    <path d="m52 76 3.4-7.6 3.4 7.6 8.2 3.2-8.2 3.2-3.4 7.6-3.4-7.6-8.2-3.2 8.2-3.2Zm252-14 3.4-7.6 3.4 7.6 8.2 3.2-8.2 3.2-3.4 7.6-3.4-7.6-8.2-3.2 8.2-3.2ZM318 168l3.4-7.6 3.4 7.6 8.2 3.2-8.2 3.2-3.4 7.6-3.4-7.6-8.2-3.2 8.2-3.2Z" fill="#FFD469"/>
+    <circle cx="70" cy="180" r="4" fill="#FFD469"/><circle cx="300" cy="150" r="3" fill="#FFEBA8"/><circle cx="130" cy="46" r="3" fill="#FF8A7A"/>
+  </g>
+</svg>

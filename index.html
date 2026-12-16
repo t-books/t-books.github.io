@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0b14" />
+  <title>TuSách — Đọc sách cùng nhau</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg:#0d0b14; --panel:#15121f; --panel2:#1c1828; --surface:#241f31; --line:rgba(255,255,255,.08); --muted:#9a93ab; --text:#f7f5fb; --accent:#e8a04c; --accent2:#c96f4a; --green:#55d6a0; --danger:#ff6b6b; }
+    html[data-theme="light"] { --bg:#f2efe9; --panel:#ffffff; --panel2:#f6f3ec; --surface:#eae5da; --line:rgba(60,45,25,.14); --muted:#7a7264; --text:#241f16; --accent:#b06a1f; --accent2:#a34e2a; --green:#159b67; --danger:#c0392b; }
+    * { box-sizing:border-box; }
+    html,body { height:100%; }
+    body { margin:0; background:radial-gradient(circle at 80% 0%, rgba(232,160,76,.08), transparent 26rem), var(--bg); color:var(--text); font-family:"DM Sans",sans-serif; }
+    button,input,select,textarea { font:inherit; color:inherit; }
+    button { cursor:pointer; }
+    [hidden] { display:none !important; }
+
+    /* ---------- Auth gate ---------- */
+    .gate { min-height:100dvh; display:grid; place-items:center; padding:24px; background:radial-gradient(circle at 18% 18%,rgba(232,160,76,.14),transparent 26rem),radial-gradient(circle at 82% 82%,rgba(201,111,74,.1),transparent 24rem),var(--bg); }
+    .auth-card { width:min(430px,100%); padding:30px; border:1px solid var(--line); border-radius:18px; background:var(--panel); box-shadow:0 24px 80px rgba(0,0,0,.35); }
+    .auth-card h1 { margin:0 0 6px; font-family:"Manrope"; font-size:30px; display:flex; align-items:center; gap:10px; }
+    .auth-card .sub { color:var(--muted); margin:0 0 22px; }
+    .auth-tabs { display:grid; grid-template-columns:1fr 1fr; gap:5px; padding:4px; margin-bottom:18px; border-radius:10px; background:var(--panel2); }
+    .auth-tabs button { height:38px; border:0; border-radius:8px; background:transparent; color:var(--muted); }
+    .auth-tabs button.active { background:var(--surface); color:var(--text); font-weight:700; }
+    .auth-form { display:grid; gap:12px; }
+    .auth-form input { height:46px; border:1px solid var(--line); border-radius:10px; background:var(--panel2); padding:0 12px; outline:0; }
+    .auth-form input:focus { border-color:rgba(232,160,76,.55); }
+    .auth-error { min-height:18px; color:var(--danger); font-size:13px; }
+    .auth-error.success { color:var(--green); }
+    .auth-form-footer { display:flex; justify-content:flex-end; margin-top:-4px; }
+    .auth-link { border:0; background:transparent; color:var(--muted); padding:2px 0; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+    .auth-link:hover { color:var(--text); }
+
+    .btn { height:40px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); padding:0 14px; display:inline-flex; align-items:center; justify-content:center; gap:8px; transition:.18s ease; }
+    .btn:hover { background:var(--surface); border-color:rgba(255,255,255,.16); }
+    .btn.primary { border:0; background:var(--accent); color:#241505; font-weight:700; }
+    .btn.primary:hover { filter:brightness(1.08); }
+    .btn.danger { color:var(--danger); }
+    .btn.icon-btn { width:40px; padding:0; }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+
+    /* ---------- Header ---------- */
+    header { height:64px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 22px; border-bottom:1px solid var(--line); background:var(--panel); }
+    .brand { display:flex; align-items:center; gap:10px; font-family:"Manrope"; font-weight:800; font-size:19px; letter-spacing:-.3px; }
+    .brand img { width:32px; height:32px; }
+    .brand.clickable { cursor:pointer; }
+    .header-actions { display:flex; align-items:center; gap:8px; }
+
+    /* ---------- Lobby ---------- */
+    .lobby-shell { min-height:100dvh; display:flex; flex-direction:column; }
+    .lobby-content { width:min(1080px,100%); margin:0 auto; padding:30px 22px 70px; flex:1; }
+    .lobby-title { margin:0 0 6px; font-family:"Manrope"; font-size:30px; }
+    .lobby-sub { margin:0 0 26px; color:var(--muted); }
+    .lobby-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .lobby-panel { padding:20px; border:1px solid var(--line); border-radius:16px; background:var(--panel); }
+    .lobby-panel h2 { margin:0 0 14px; font-family:"Manrope"; font-size:17px; }
+    .lobby-form { display:grid; gap:10px; }
+    .lobby-form input { height:44px; border:1px solid var(--line); border-radius:10px; background:var(--panel2); padding:0 12px; outline:0; }
+    .lobby-form input:focus { border-color:rgba(232,160,76,.55); }
+    .room-list { display:grid; gap:8px; max-height:min(46dvh,420px); margin-top:14px; overflow-y:auto; padding-right:4px; scrollbar-width:thin; }
+    .room-item { width:100%; min-height:56px; display:flex; align-items:center; justify-content:space-between; border:1px solid var(--line); border-radius:12px; background:var(--panel2); padding:10px 14px; text-align:left; }
+    .room-item:hover { background:var(--surface); }
+    .room-item div { display:grid; gap:3px; }
+    .room-item span { color:var(--muted); font-size:12px; }
+    .empty-list { padding:18px; text-align:center; color:var(--muted); font-size:13px; }
+
+    /* ---------- Room layout ---------- */
+    .room-shell { height:100dvh; display:flex; flex-direction:column; }
+    .room-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 340px; }
+    .stage { min-width:0; display:flex; flex-direction:column; padding:14px 18px 10px; }
+    .reader-wrap { flex:1; min-height:0; position:relative; border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--panel); display:flex; flex-direction:column; }
+    .reader-toolbar { flex:none; display:flex; align-items:center; gap:8px; padding:9px 12px; border-bottom:1px solid var(--line); background:var(--panel2); flex-wrap:wrap; }
+    .reader-toolbar .spacer { flex:1; }
+    .reader-toolbar select { height:34px; border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:0 8px; outline:0; max-width:180px; }
+    .reader-toolbar .tool-btn { height:34px; min-width:34px; padding:0 9px; border:1px solid var(--line); border-radius:8px; background:var(--panel); display:inline-flex; align-items:center; gap:6px; }
+    .reader-toolbar .tool-btn:hover { background:var(--surface); }
+    .reader-canvas { flex:1; min-height:0; overflow:auto; position:relative; }
+    .reader-page { max-width:760px; margin:0 auto; padding:34px 40px 60px; }
+    .reader-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:8px; padding:24px; }
+    .reader-empty .empty-icon { width:74px; height:74px; border-radius:50%; display:grid; place-items:center; background:var(--panel2); border:1px solid var(--line); margin-bottom:8px; }
+    .reader-empty .empty-icon svg { width:30px; height:30px; fill:var(--muted); }
+    .reader-empty h2 { margin:0; font-family:"Manrope"; font-size:20px; }
+    .reader-empty p { margin:0 0 14px; color:var(--muted); font-size:14px; }
+    .reader-progress { flex:none; display:flex; align-items:center; gap:10px; padding:8px 14px; border-top:1px solid var(--line); background:var(--panel2); }
+    .reader-progress input[type="range"] { flex:1; accent-color:var(--accent); }
+    .reader-progress .progress-label { min-width:86px; text-align:right; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+
+    /* Reader paper themes */
+    .reader-canvas[data-paper="paper"] { background:#f5ecd9; }
+    .reader-canvas[data-paper="paper"] .reader-page { color:#3b2f1e; font-family:"Lora",Georgia,serif; }
+    .reader-canvas[data-paper="white"] { background:#ffffff; }
+    .reader-canvas[data-paper="white"] .reader-page { color:#1c1c1e; }
+    .reader-canvas[data-paper="black"] { background:#0a0a0c; }
+    .reader-canvas[data-paper="black"] .reader-page { color:#c9c9cf; }
+    .reader-page h1,.reader-page h2,.reader-page h3 { line-height:1.3; }
+    .reader-page img { max-width:100%; height:auto; }
+    .reader-page a { color:var(--accent); }
+    .reader-page p { line-height:1.75; margin:0 0 1em; }
+    .reader-page blockquote { margin:1em 0; padding:.4em 1em; border-left:3px solid var(--accent); opacity:.85; }
+    .reader-page pre { overflow:auto; background:rgba(127,127,127,.12); padding:12px; border-radius:8px; font-size:.85em; }
+    .reader-page hr { border:0; border-top:1px solid currentColor; opacity:.2; margin:1.6em 0; }
+    .reader-page table { border-collapse:collapse; max-width:100%; }
+    .reader-page td,.reader-page th { border:1px solid currentColor; padding:4px 8px; opacity:.9; }
+    .reader-page .pdf-page { display:block; margin:0 auto 14px; box-shadow:0 4px 18px rgba(0,0,0,.25); background:#fff; }
+
+    /* ---------- Sidebar ---------- */
+    .sidebar { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+    .room-head { padding:12px 14px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .room-name { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .room-sub { color:var(--muted); font-size:12px; margin-top:2px; }
+    .room-actions { display:flex; gap:6px; flex:none; }
+    .room-actions .btn { height:34px; padding:0 10px; }
+    .sidebar-tabs { display:grid; grid-template-columns:repeat(3,1fr); border-bottom:1px solid var(--line); flex:none; }
+    .sidebar-tab { height:44px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--muted); font-weight:700; }
+    .sidebar-tab.active { border-bottom-color:var(--accent); color:var(--text); }
+    .sidebar-panel { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+
+    /* Books panel */
+    .books-toolbar { padding:10px 12px; display:flex; gap:8px; flex:none; }
+    .books-list { flex:1; min-height:0; overflow-y:auto; padding:0 12px 14px; scrollbar-width:thin; }
+    .book-item { width:100%; display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:10px; align-items:center; border:1px solid transparent; border-radius:12px; background:transparent; padding:8px; text-align:left; }
+    .book-item:hover { background:var(--panel2); border-color:var(--line); }
+    .book-item.active { border-color:var(--accent); background:var(--panel2); }
+    .book-cover { width:44px; height:60px; border-radius:6px; background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; color:#241505; font-weight:800; font-size:16px; overflow:hidden; flex:none; }
+    .book-cover img { width:100%; height:100%; object-fit:cover; }
+    .book-meta { min-width:0; }
+    .book-title { font-weight:700; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .book-sub { color:var(--muted); font-size:11px; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .book-progressbar { height:4px; border-radius:2px; background:var(--surface); margin-top:6px; overflow:hidden; }
+    .book-progressbar i { display:block; height:100%; background:var(--accent); border-radius:2px; }
+    .book-actions { display:flex; gap:4px; }
+    .book-action-btn { width:28px; height:28px; border:0; border-radius:7px; background:transparent; color:var(--muted); display:grid; place-items:center; }
+    .book-action-btn:hover { background:var(--surface); color:var(--text); }
+
+    /* Comments */
+    .comments-list { flex:1; min-height:0; overflow-y:auto; padding:12px 14px; scrollbar-width:thin; }
+    .comment { display:grid; grid-template-columns:32px 1fr; gap:9px; margin-bottom:14px; }
+    .comment.own { display:flex; flex-direction:row-reverse; }
+    .comment.own > div:last-child { display:flex; flex-direction:column; align-items:flex-end; }
+    .avatar { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; font-size:12px; font-weight:800; color:#fff; flex:none; }
+    .comment-head { display:flex; align-items:center; gap:7px; }
+    .comment-name { font-size:12px; font-weight:700; }
+    .comment-time { font-size:10px; color:var(--muted); }
+    .comment-text { margin-top:3px; font-size:13px; line-height:1.45; word-break:break-word; background:var(--panel2); padding:7px 10px; border-radius:12px 4px 12px 12px; width:fit-content; max-width:100%; }
+    .comment.own .comment-text { background:var(--surface); border-radius:4px 12px 12px 12px; }
+    .comment-quote { margin-top:4px; padding:5px 8px; border-left:2px solid var(--accent); border-radius:4px; background:var(--panel2); color:var(--muted); font-size:11px; }
+    .comment-chapter { font-size:11px; color:var(--accent); font-weight:600; margin-top:3px; }
+    .comment-input-wrap { flex:none; padding:10px 12px 14px; border-top:1px solid var(--line); }
+    .comment-reply-preview { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; padding:6px 9px; border-left:2px solid var(--accent); border-radius:6px; background:var(--panel2); font-size:11px; color:var(--muted); }
+    .comment-input-row { display:flex; gap:8px; }
+    .comment-input-row input { flex:1; min-width:0; height:42px; border:1px solid var(--line); border-radius:10px; background:var(--panel2); padding:0 12px; outline:0; }
+    .comment-input-row input:focus { border-color:rgba(232,160,76,.55); }
+    .comment-input-row button { width:42px; height:42px; border:0; border-radius:10px; background:var(--accent); color:#241505; display:grid; place-items:center; }
+    .comment-empty { padding:24px 10px; text-align:center; color:var(--muted); font-size:13px; }
+
+    /* Members / progress */
+    .members-list { flex:1; min-height:0; overflow-y:auto; padding:12px 14px; scrollbar-width:thin; }
+    .member-row { display:flex; align-items:center; gap:10px; padding:9px 6px; border-bottom:1px solid var(--line); }
+    .member-row:last-child { border-bottom:0; }
+    .member-info { flex:1; min-width:0; }
+    .member-name { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .member-book { color:var(--muted); font-size:11px; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .member-progress { flex:none; text-align:right; }
+    .member-progress b { font-size:13px; color:var(--accent); }
+    .member-progress span { display:block; color:var(--muted); font-size:10px; }
+    .member-progressbar { height:4px; border-radius:2px; background:var(--surface); margin-top:5px; overflow:hidden; width:120px; }
+    .member-progressbar i { display:block; height:100%; background:var(--green); border-radius:2px; }
+
+    /* ---------- Modals ---------- */
+    .modal-backdrop { position:fixed; inset:0; z-index:50; background:rgba(5,4,10,.72); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:20px; }
+    .modal { width:min(470px,100%); max-height:90dvh; overflow-y:auto; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:0 24px 80px rgba(0,0,0,.5); padding:20px; }
+    .modal-head { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:16px; }
+    .modal h3 { margin:0; font-family:"Manrope"; font-size:18px; }
+    .modal-sub { color:var(--muted); font-size:13px; margin-top:4px; }
+    .close { width:32px; height:32px; border:0; border-radius:8px; background:var(--panel2); display:grid; place-items:center; }
+    .field { margin-bottom:14px; }
+    .field label { display:block; margin-bottom:7px; color:var(--muted); font-size:12px; font-weight:700; }
+    .field input,.field select { width:100%; height:44px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); outline:0; padding:0 12px; }
+    .field input:focus,.field select:focus { border-color:rgba(232,160,76,.55); }
+    .field input[type="file"] { padding:9px 12px; height:auto; }
+    .modal-actions { display:flex; justify-content:flex-end; gap:8px; }
+    .drop-zone { border:2px dashed var(--line); border-radius:12px; padding:26px 16px; text-align:center; color:var(--muted); cursor:pointer; transition:.18s ease; }
+    .drop-zone:hover,.drop-zone.dragover { border-color:var(--accent); color:var(--text); background:var(--panel2); }
+    .drop-zone b { display:block; margin-bottom:4px; color:var(--text); }
+    .drop-zone small { font-size:11px; }
+
+    .toast { position:fixed; z-index:100; left:50%; bottom:22px; transform:translate(-50%,20px); opacity:0; pointer-events:none; border:1px solid var(--line); border-radius:10px; background:var(--surface); padding:10px 16px; font-size:13px; box-shadow:0 12px 40px rgba(0,0,0,.35); transition:.22s ease; }
+    .toast.show { opacity:1; transform:translate(-50%,0); }
+
+    @media (max-width:860px) {
+      .room-body { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) minmax(300px,44dvh); }
+      .sidebar { border-left:0; border-top:1px solid var(--line); }
+      .lobby-grid { grid-template-columns:1fr; }
+      .reader-page { padding:22px 18px 50px; }
+      header { padding:0 12px; }
+      .stage { padding:10px 10px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Auth -->
+  <div id="auth-view" class="gate">
+    <div class="auth-card">
+      <h1><img src="./assets/logo.svg" alt="">TuSách</h1>
+      <p class="sub">Đăng nhập để tạo phòng và đọc sách cùng nhau.</p>
+      <div class="auth-tabs" role="tablist" aria-label="Tài khoản">
+        <button type="button" role="tab" aria-selected="true" data-auth-mode="login" class="active">Đăng nhập</button>
+        <button type="button" role="tab" aria-selected="false" data-auth-mode="signup">Tạo tài khoản</button>
+      </div>
+      <form id="login-form" class="auth-form">
+        <input id="login-email" type="email" placeholder="Email" autocomplete="email" required>
+        <input id="login-password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required>
+        <button class="btn primary" type="submit">Đăng nhập</button>
+        <div class="auth-form-footer"><button id="forgot-password-button" class="auth-link" type="button">Quên mật khẩu?</button></div>
+      </form>
+      <form id="signup-form" class="auth-form" hidden>
+        <input id="signup-name" maxlength="24" placeholder="Tên hiển thị" autocomplete="name" required>
+        <input id="signup-email" type="email" placeholder="Email" autocomplete="email" required>
+        <input id="signup-password" type="password" minlength="6" placeholder="Mật khẩu (ít nhất 6 ký tự)" autocomplete="new-password" required>
+        <button class="btn primary" type="submit">Tạo tài khoản</button>
+      </form>
+      <div id="auth-error" class="auth-error"></div>
+    </div>
+  </div>
+
+  <!-- Lobby -->
+  <div id="lobby-view" class="lobby-shell" hidden>
+    <header>
+      <div class="brand"><img src="./assets/logo.svg" alt="">TuSách</div>
+      <div class="header-actions">
+        <button id="profile-button" class="btn icon-btn" type="button" title="Thông tin tài khoản" aria-label="Thông tin tài khoản">👤</button>
+        <button id="lobby-logout" class="btn icon-btn" type="button" title="Đăng xuất" aria-label="Đăng xuất">⎋</button>
+      </div>
+    </header>
+    <main class="lobby-content">
+      <h1 class="lobby-title">Phòng đọc sách</h1>
+      <p class="lobby-sub">Tạo phòng, tải sách lên (EPUB / PDF / TXT) và đọc cùng nhau theo thời gian thực.</p>
+      <div class="lobby-grid">
+        <section class="lobby-panel">
+          <h2>Tạo phòng mới</h2>
+          <form id="create-room-form" class="lobby-form">
+            <input id="create-room-name" maxlength="40" placeholder="Tên phòng" required>
+            <input id="create-room-password" type="password" placeholder="Mật khẩu phòng (không bắt buộc)">
+            <button class="btn primary" type="submit">Tạo phòng</button>
+          </form>
+        </section>
+        <section class="lobby-panel">
+          <h2>Vào bằng mã</h2>
+          <form id="join-room-form" class="lobby-form">
+            <input id="join-room-code" maxlength="8" placeholder="Mã phòng" required>
+            <button class="btn primary" type="submit">Vào phòng</button>
+          </form>
+          <h2 style="margin-top:22px">Phòng đã truy cập</h2>
+          <div id="rooms-list" class="room-list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Room -->
+  <div id="room-view" class="room-shell" hidden>
+    <header>
+      <div class="brand clickable" id="room-brand" role="button" tabindex="0" title="Về trang chủ"><img src="./assets/logo.svg" alt="">TuSách</div>
+      <div class="header-actions">
+        <span id="room-code-chip" class="btn" style="cursor:default;font-variant-numeric:tabular-nums">Mã ----</span>
+        <button id="room-logout" class="btn icon-btn" type="button" title="Đăng xuất" aria-label="Đăng xuất">⎋</button>
+      </div>
+    </header>
+    <div class="room-body">
+      <main class="stage">
+        <div class="reader-wrap">
+          <div class="reader-toolbar">
+            <button id="reader-prev" class="tool-btn" title="Trang trước (←)">‹</button>
+            <button id="reader-next" class="tool-btn" title="Trang sau (→)">›</button>
+            <select id="reader-chapter" aria-label="Chương"></select>
+            <span class="spacer"></span>
+            <select id="reader-paper" aria-label="Màu nền đọc sách" title="Màu nền đọc sách">
+              <option value="paper"> giấy</option>
+              <option value="white"> trắng</option>
+              <option value="black"> đen</option>
+            </select>
+            <select id="reader-font" aria-label="Cỡ chữ" title="Cỡ chữ">
+              <option value="16">16px</option>
+              <option value="18" selected>18px</option>
+              <option value="20">20px</option>
+              <option value="22">22px</option>
+              <option value="24">24px</option>
+            </select>
+            <button id="reader-fullscreen" class="tool-btn" title="Toàn màn hình">⛶</button>
+          </div>
+          <div class="reader-canvas" id="reader-canvas" data-paper="paper">
+            <div class="reader-page" id="reader-page"></div>
+            <div class="reader-empty" id="reader-empty">
+              <div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg></div>
+              <h2>Chưa có sách nào</h2>
+              <p>Tải lên EPUB, PDF hoặc TXT để bắt đầu đọc cùng nhau.</p>
+              <button class="btn primary" id="empty-upload-btn">Tải sách lên</button>
+            </div>
+          </div>
+          <div class="reader-progress">
+            <span class="progress-label" id="progress-label">0%</span>
+            <input type="range" id="progress-slider" min="0" max="1000" value="0" aria-label="Tiến độ đọc">
+            <button id="sync-progress-btn" class="tool-btn" title="Nhảy tới vị trí đang đọc của trưởng phòng">⇄ Đồng bộ</button>
+          </div>
+        </div>
+      </main>
+      <aside class="sidebar">
+        <div class="room-head">
+          <div style="min-width:0">
+            <div class="room-name" id="room-name">Phòng đọc</div>
+            <div class="room-sub"><span id="member-count">1</span> thành viên online</div>
+          </div>
+          <div class="room-actions">
+            <button id="copy-room" class="btn" title="Sao chép liên kết phòng">🔗</button>
+            <button id="delete-room-button" class="btn icon-btn danger" title="Xoá phòng" hidden>🗑</button>
+          </div>
+        </div>
+        <div class="sidebar-tabs">
+          <button class="sidebar-tab active" data-sidebar-tab="books">Sách</button>
+          <button class="sidebar-tab" data-sidebar-tab="comments">Bình luận</button>
+          <button class="sidebar-tab" data-sidebar-tab="members">Thành viên</button>
+        </div>
+        <div class="sidebar-panel" id="books-panel">
+          <div class="books-toolbar">
+            <button id="upload-book-btn" class="btn primary" style="flex:1">＋ Tải sách lên</button>
+          </div>
+          <div id="books-list" class="books-list"></div>
+        </div>
+        <div class="sidebar-panel" id="comments-panel" hidden>
+          <div id="comments-list" class="comments-list"><div class="comment-empty">Chưa có bình luận nào.</div></div>
+          <div class="comment-input-wrap">
+            <div class="comment-reply-preview" id="comment-reply-preview" hidden>
+              <span id="comment-reply-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+              <button id="comment-reply-close" class="close" style="width:24px;height:24px" type="button" title="Huỷ trả lời">✕</button>
+            </div>
+            <div class="comment-input-row">
+              <input id="comment-input" maxlength="500" placeholder="Viết bình luận về sách..." autocomplete="off">
+              <button id="comment-send" title="Gửi">➤</button>
+            </div>
+          </div>
+        </div>
+        <div class="sidebar-panel" id="members-panel" hidden>
+          <div id="members-list" class="members-list"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Upload book modal -->
+  <div id="upload-modal" class="modal-backdrop" hidden>
+    <form id="upload-form" class="modal">
+      <div class="modal-head"><div><h3>Tải sách lên</h3><div class="modal-sub">EPUB, PDF hoặc TXT — tối đa 50 MB, lưu ngay trên máy bạn.</div></div><button type="button" class="close" id="upload-close">✕</button></div>
+      <div class="field">
+        <div id="drop-zone" class="drop-zone">
+          <b>Kéo thả file vào đây</b>
+          <span id="drop-zone-hint">hoặc bấm để chọn file — EPUB / PDF / TXT</span>
+        </div>
+        <input id="book-file" type="file" accept=".epub,.pdf,.txt" hidden>
+      </div>
+      <div class="field"><label for="book-title">Tên sách</label><input id="book-title" maxlength="80" placeholder="Tự động lấy từ file" required></div>
+      <div class="field"><label for="book-author">Tác giả (không bắt buộc)</label><input id="book-author" maxlength="60" placeholder="Tên tác giả"></div>
+      <div class="modal-actions"><button type="button" class="btn" id="upload-cancel">Hủy</button><button class="btn primary" type="submit">Lưu sách</button></div>
+    </form>
+  </div>
+
+  <!-- Join password modal -->
+  <div id="join-password-modal" class="modal-backdrop" hidden>
+    <form id="join-password-form" class="modal">
+      <div class="modal-head"><div><h3>Mật khẩu phòng</h3><div class="modal-sub">Phòng này yêu cầu mật khẩu để vào.</div></div></div>
+      <div class="field"><label for="join-password">Mật khẩu</label><input id="join-password" type="password" required></div>
+      <div class="modal-actions"><button type="button" class="btn" id="join-password-cancel">Hủy</button><button class="btn primary" type="submit">Vào phòng</button></div>
+    </form>
+  </div>
+
+  <!-- Profile modal -->
+  <div id="profile-modal" class="modal-backdrop" hidden>
+    <form id="profile-form" class="modal">
+      <div class="modal-head"><div><h3>Thông tin tài khoản</h3><div class="modal-sub">Tên hiển thị dùng trong phòng đọc.</div></div><button type="button" class="close" id="profile-close">✕</button></div>
+      <div class="field"><label for="profile-display-name">Tên hiển thị</label><input id="profile-display-name" maxlength="24" autocomplete="nickname" required></div>
+      <div class="modal-actions"><button type="button" class="btn" id="profile-cancel">Hủy</button><button class="btn primary" type="submit">Lưu</button></div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast">Đã sao chép</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
