@@ -239,7 +239,7 @@
     </header>
     <main class="lobby-content">
       <h1 class="lobby-title">Phòng đọc sách</h1>
-      <p class="lobby-sub">Tạo phòng, tải sách lên (EPUB / PDF / TXT) và đọc cùng nhau theo thời gian thực.</p>
+      <p class="lobby-sub">Tạo phòng, tải sách lên (EPUB / PDF / TXT) và đọc cùng nhau theo thời gian thực — dữ liệu đồng bộ qua cloud.</p>
       <div class="lobby-grid">
         <section class="lobby-panel">
           <h2>Tạo phòng mới</h2>
@@ -354,11 +354,11 @@
   <!-- Upload book modal -->
   <div id="upload-modal" class="modal-backdrop" hidden>
     <form id="upload-form" class="modal">
-      <div class="modal-head"><div><h3>Tải sách lên</h3><div class="modal-sub">EPUB, PDF hoặc TXT — tối đa 50 MB, lưu ngay trên máy bạn.</div></div><button type="button" class="close" id="upload-close">✕</button></div>
+      <div class="modal-head"><div><h3>Tải sách lên</h3><div class="modal-sub">EPUB, PDF hoặc TXT — tối đa 10 MB, lưu lên cloud để mọi người trong phòng cùng đọc.</div></div><button type="button" class="close" id="upload-close">✕</button></div>
       <div class="field">
         <div id="drop-zone" class="drop-zone">
           <b>Kéo thả file vào đây</b>
-          <span id="drop-zone-hint">hoặc bấm để chọn file — EPUB / PDF / TXT</span>
+          <span id="drop-zone-hint">hoặc bấm để chọn file — EPUB / PDF / TXT (tối đa 10 MB)</span>
         </div>
         <input id="book-file" type="file" accept=".epub,.pdf,.txt" hidden>
       </div>

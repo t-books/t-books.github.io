@@ -1,0 +1,48 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "rooms": {
+      "$room": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('meta/creatorUid').val() == auth.uid || root.child('rooms/' + $room + '/meta/creatorUid').val() == auth.uid)",
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && (!data.exists() || data.parent().child('meta/creatorUid').val() == auth.uid)"
+        },
+        "books": {
+          ".read": "auth != null",
+          "$bookId": {
+            ".write": "auth != null && (!data.exists() || data.child('addedBy').val() == auth.uid || root.child('rooms/' + $room + '/meta/creatorUid').val() == auth.uid)"
+          }
+        },
+        "comments": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        },
+        "members": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid"
+          }
+        },
+        "progress": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid"
+          }
+        }
+      }
+    },
+    "bookFiles": {
+      "$bookId": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists()"
+      }
+    }
+  }
+}
