@@ -59,8 +59,9 @@ let epubRendition = null;
 let readerTotalUnits = 1;
 let readerCurrentUnit = 0;
 let progressWriteTimer = null;
-let presenceInterval = null;
-let lastPresenceWrite = 0;
+let lastProgressWrite = 0; // lần ghi tiến độ gần nhất — dùng để throttle chống tràn băng thông
+let lastWrittenPercent = -1; // % đã ghi lần trước — bỏ qua ghi nếu không đổi
+let lastPresenceBookKey = ''; // 'bookId|title' lần cuối mirror sang members
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
@@ -455,28 +456,20 @@ function enterRoomInternal(code) {
     console.error(error);
   }));
 
-  // Presence: khi ngắt kết nối chỉ chuyển offline (giữ lại sách + tiến độ cuối), không xoá.
-  const memberRef = ref(database, `rooms/${code}/members/${currentUser.uid}`);
-  set(memberRef, {
-    name: currentProfile.displayName,
-    bookId: currentBookId || null,
-    bookTitle: currentBook?.title || '',
-    online: true,
-    updatedAt: serverTimestamp()
-  });
-  onDisconnect(memberRef).update({ online: false, updatedAt: serverTimestamp() });
-
-  clearInterval(presenceInterval);
-  presenceInterval = setInterval(() => {
-    if (!currentRoomCode || !currentUser) return;
-    update(ref(database, `rooms/${currentRoomCode}/members/${currentUser.uid}`), {
+  // Presence: chỉ ghi khi kết nối/reconnect (qua .info/connected — miễn phí, không tốn băng thông
+  // dữ liệu) thay vì heartbeat 30s. onDisconnect tự gắn lại sau mỗi lần reconnect.
+  roomListeners.push(onValue(ref(database, '.info/connected'), snapshot => {
+    if (snapshot.val() !== true || currentRoomCode !== code || !currentUser) return;
+    const memberRef = ref(database, `rooms/${code}/members/${currentUser.uid}`);
+    set(memberRef, {
       name: currentProfile.displayName,
       bookId: currentBookId || null,
       bookTitle: currentBook?.title || '',
       online: true,
       updatedAt: serverTimestamp()
     }).catch(() => {});
-  }, 30000);
+    onDisconnect(memberRef).update({ online: false, updatedAt: serverTimestamp() }).catch(() => {});
+  }, () => {}));
 
   setFocusMode(false);
   openBook(null);
@@ -488,6 +481,10 @@ function cleanupRoomListeners() {
 }
 
 function leaveRoomInternal() {
+  // Lưu nốt tiến độ trước khi rời phòng (bỏ qua throttle).
+  clearTimeout(progressWriteTimer);
+  progressWriteTimer = null;
+  saveOwnProgress(true);
   cleanupRoomListeners();
   if (currentRoomCode && currentUser) {
     // Chuyển offline thay vì xoá để người khác vẫn thấy tiến độ đọc cuối của bạn.
@@ -496,8 +493,6 @@ function leaveRoomInternal() {
       updatedAt: serverTimestamp()
     }).catch(() => {});
   }
-  clearInterval(presenceInterval);
-  presenceInterval = null;
   currentRoomCode = null;
   currentRoomMeta = null;
   members = {};
@@ -765,9 +760,16 @@ $('upload-form').onsubmit = async event => {
 
 // ---------- Reader ----------
 async function openBook(bookId) {
+  // Lưu nốt tiến độ cuốn đang đọc trước khi chuyển sách (bỏ qua throttle).
+  if (currentBookId && currentBookId !== bookId) {
+    clearTimeout(progressWriteTimer);
+    progressWriteTimer = null;
+    saveOwnProgress(true);
+  }
   closeReader();
   readerPage.classList.remove('is-epub');
   currentBookId = bookId;
+  lastWrittenPercent = -1;
   currentBook = bookId ? booksIndex.find(item => item.id === bookId) || null : null;
   readerEmpty.hidden = !!currentBook;
   readerChapterSelect.innerHTML = '';
@@ -1028,26 +1030,41 @@ function updateProgressUI(ratio, fromSlider = true) {
   if (fromSlider) progressSlider.value = String(Math.round(Math.max(0, Math.min(1, ratio)) * 1000));
 }
 
+// Tiết kiệm băng thông RTDB: mỗi lần 1 người ghi, cả node progress được đẩy xuống mọi client
+// trong phòng → ghi tối đa 1 lần/30 giây và bỏ hẳn nếu % không đổi.
+const PROGRESS_WRITE_INTERVAL = 30000;
+
 function scheduleProgressWrite() {
-  clearTimeout(progressWriteTimer);
-  progressWriteTimer = setTimeout(saveOwnProgress, 800);
+  if (progressWriteTimer) return; // đã có lịch ghi chờ — giữ nguyên (ghi muộn nhất sau 30s)
+  const wait = Math.max(0, lastProgressWrite + PROGRESS_WRITE_INTERVAL - Date.now());
+  progressWriteTimer = setTimeout(() => {
+    progressWriteTimer = null;
+    saveOwnProgress();
+  }, wait);
 }
 
-function saveOwnProgress() {
+function saveOwnProgress(force = false) {
   if (!currentRoomCode || !currentBookId || !currentUser) return;
   const percent = Math.round(Math.max(0, Math.min(1, readerTotalUnits > 1 ? readerCurrentUnit / (readerTotalUnits - 1) : 0)) * 100);
+  const now = Date.now();
+  if (!force && percent === lastWrittenPercent && now - lastProgressWrite < 60000) return;
+  lastProgressWrite = now;
+  lastWrittenPercent = percent;
   const updates = {};
   updates[`rooms/${currentRoomCode}/progress/${currentUser.uid}/${currentBookId}`] = {
     unit: readerCurrentUnit,
     total: readerTotalUnits,
     percent,
-    updatedAt: Date.now()
+    updatedAt: now
   };
-  // Cập nhật luôn presence để danh sách thành viên hiện % mới nhất ngay cả khi offline.
-  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookId`] = currentBookId;
-  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookTitle`] = currentBook?.title || '';
+  // Mirror nhẹ sang members (chỉ khi ĐỔI SÁCH) để danh sách thành viên hiện % mới kể cả khi offline.
+  const bookKey = `${currentBookId}|${currentBook?.title || ''}`;
+  if (bookKey !== lastPresenceBookKey || force) {
+    lastPresenceBookKey = bookKey;
+    updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookId`] = currentBookId;
+    updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/bookTitle`] = currentBook?.title || '';
+  }
   updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/percent`] = percent;
-  updates[`rooms/${currentRoomCode}/members/${currentUser.uid}/online`] = true;
   update(ref(database), updates).catch(error => console.error(error));
 }
 
@@ -1222,6 +1239,15 @@ document.querySelectorAll('[data-sidebar-tab]').forEach(button => {
 applyReaderPaper(localStorage.getItem('tusach-paper') || 'paper', false);
 applyReaderFont(localStorage.getItem('tusach-font-size') || '18', false);
 setAuthMode('login');
+// Lưu nốt tiến độ ngay khi ẩn tab (chuyển app, khoá máy) — đáng tin hơn beforeunload trên mobile.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && progressWriteTimer) {
+    clearTimeout(progressWriteTimer);
+    progressWriteTimer = null;
+    saveOwnProgress();
+  }
+});
+
 window.addEventListener('beforeunload', () => {
   if (currentRoomCode && currentUser) {
     navigator.sendBeacon?.(location.href);
