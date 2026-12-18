@@ -69,6 +69,7 @@ let lastWrittenPercent = -1; // percent written last time — skip the write if 
 let lastPresenceBookKey = ''; // 'bookId|title' last mirrored to members
 let readingMode = 'scroll'; // 'scroll' = vertical scrolling, 'page' = page flip (edge tap + horizontal swipe)
 let lastEpubBuffer = null; // keep the EPUB buffer to rebuild the rendition when switching reading mode
+let pendingRestoreBookId = null; // book to auto-open when entering a room (the one last read)
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
@@ -435,6 +436,7 @@ function enterRoomInternal(code) {
     booksIndex = Object.entries(data).map(([id, book]) => ({ ...book, id }))
       .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
     renderBooks();
+    tryRestoreLastBook();
   }, error => {
     console.error(error);
     toast('Không tải được danh sách sách.');
@@ -482,7 +484,25 @@ function enterRoomInternal(code) {
   }, () => {}));
 
   setFocusMode(false);
-  openBook(null);
+  // Auto-open the book the user was last reading (the one with the latest updatedAt
+  // in their own progress node). restoreProgress() then seeks to the saved position.
+  pendingRestoreBookId = null;
+  get(ref(database, `rooms/${code}/progress/${currentUser.uid}`)).then(snapshot => {
+    const books = snapshot.val() || {};
+    const latest = Object.entries(books)
+      .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))[0];
+    if (!latest) return;
+    pendingRestoreBookId = latest[0];
+    tryRestoreLastBook();
+  }).catch(() => {});
+}
+
+function tryRestoreLastBook() {
+  if (!pendingRestoreBookId || currentBookId) return; // nothing to restore, or a book is already open
+  const book = booksIndex.find(item => item.id === pendingRestoreBookId);
+  if (!book) return; // book list not loaded yet — the books listener will retry
+  pendingRestoreBookId = null;
+  openBook(book.id);
 }
 
 function cleanupRoomListeners() {
@@ -507,6 +527,7 @@ function leaveRoomInternal() {
   currentRoomMeta = null;
   members = {};
   roomProgress = {};
+  pendingRestoreBookId = null;
   setFocusMode(false);
 }
 
@@ -624,14 +645,18 @@ function renderBooks() {
     return;
   }
   booksList.innerHTML = '';
+  const percentOf = saved => {
+    if (!saved) return 0;
+    if (typeof saved.percent === 'number') return Math.min(100, saved.percent);
+    return saved.total > 0 ? Math.min(100, Math.round((saved.unit / Math.max(1, saved.total)) * 100)) : 0;
+  };
   booksIndex.forEach(book => {
-    const own = roomProgress[currentUser?.uid]?.[book.id];
-    const ownPercent = Math.min(100, own?.percent ?? 0);
+    const ownPercent = percentOf(roomProgress[currentUser?.uid]?.[book.id]);
     const others = Object.entries(roomProgress)
       .filter(([uid, books]) => uid !== currentUser?.uid && books[book.id])
       .map(([uid, books]) => ({
         name: members[uid]?.name || 'Bạn đọc',
-        percent: Math.min(100, books[book.id]?.percent ?? 0),
+        percent: percentOf(books[book.id]),
         updatedAt: books[book.id]?.updatedAt || 0
       }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
